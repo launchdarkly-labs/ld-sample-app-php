@@ -8,6 +8,7 @@
 //   1. Connecting to LaunchDarkly      -> "Connect to LaunchDarkly" below
 //   2. Building a context              -> buildContext()
 //   3. Evaluating a flag for a context -> getProducts()
+//   4. Sending a custom event          -> addToCart()
 //
 // PHP runs this whole file again for every request. Run it with:
 //   php -S 0.0.0.0:3000 server.php
@@ -109,22 +110,30 @@ function getConfig(string $clientSideId): void
     echo json_encode(['clientSideId' => $clientSideId, 'shoppers' => SHOPPERS]);
 }
 
+// Finds the shopper the browser asked for. Falls back to the guest.
+function findShopper(): array
+{
+    foreach (SHOPPERS as $shopper) {
+        if ($shopper['key'] === ($_GET['shopper'] ?? '')) {
+            return $shopper;
+        }
+    }
+    return SHOPPERS[0];
+}
+
 // GET /api/products?shopper=alex-rivera
 // Evaluates the `memberPricing` flag in PHP for the chosen shopper.
 function getProducts(LDClient $client): void
 {
-    // Find the shopper the browser asked for. Fall back to the guest.
-    $shopper = SHOPPERS[0];
-    foreach (SHOPPERS as $each) {
-        if ($each['key'] === ($_GET['shopper'] ?? '')) {
-            $shopper = $each;
-        }
-    }
-    $context = buildContext($shopper);
+    $context = buildContext(findShopper());
 
     // Evaluate the flag. The last argument is the fallback value, used when
     // the flag does not exist or LaunchDarkly cannot be reached.
-    $memberPricing = $client->variation('memberPricing', $context, false);
+    //
+    // variation() gives only the value. variationDetail() also gives the
+    // reason for the value, such as which rule matched.
+    $detail = $client->variationDetail('memberPricing', $context, false);
+    $memberPricing = $detail->getValue();
 
     $products = [];
     foreach (PRODUCTS as $product) {
@@ -134,7 +143,30 @@ function getProducts(LDClient $client): void
     }
 
     header('Content-Type: application/json');
-    echo json_encode(['memberPricing' => $memberPricing, 'products' => $products]);
+    echo json_encode([
+        'memberPricing' => $memberPricing,
+        'memberPricingReason' => $detail->getReason(),
+        'products' => $products,
+    ]);
+}
+
+// POST /api/cart?shopper=alex-rivera&product=Bucket%20Hat
+// Sends a custom event to LaunchDarkly. Metrics count these events, so
+// you can measure what a flag change does to your shoppers.
+function addToCart(LDClient $client): void
+{
+    $context = buildContext(findShopper());
+    $product = $_GET['product'] ?? '';
+
+    // "add-to-cart" is the event key. A metric in LaunchDarkly listens for
+    // this key. The data is optional and can be any JSON.
+    $client->track('add-to-cart', $context, ['product' => $product]);
+
+    // There is no need to call $client->flush() here. The PHP SDK sends its
+    // events by itself when the request ends.
+
+    header('Content-Type: application/json');
+    echo json_encode(['event' => 'add-to-cart', 'product' => $product]);
 }
 
 // Everything that is not an API route is a plain file from the public
@@ -172,6 +204,8 @@ if ($path === '/api/config') {
     getConfig($clientSideId);
 } elseif ($path === '/api/products') {
     getProducts($client);
+} elseif ($path === '/api/cart' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    addToCart($client);
 } else {
     getFile($path);
 }
