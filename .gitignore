@@ -1,0 +1,8 @@
+# Composer
+vendor/
+
+# Keys
+.env
+
+.vscode
+.DS_Store

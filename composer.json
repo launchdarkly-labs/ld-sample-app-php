@@ -1,0 +1,12 @@
+{
+    "name": "launchdarkly-labs/ld-sample-app-php",
+    "description": "ToggleWear Mini: a LaunchDarkly sample app for PHP and JavaScript",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.2",
+        "guzzlehttp/guzzle": "^8.8",
+        "launchdarkly/server-sdk": "^6.13",
+        "vlucas/phpdotenv": "^5.8"
+    }
+}
